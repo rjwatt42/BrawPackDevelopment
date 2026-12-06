@@ -594,7 +594,10 @@ makeFiddle<-function(y,yd,orientation="horz"){
       }
     }
   # if (length(y)>=10) x_pos<-x_pos/max(abs(x_pos))
-  if (length(y)>=10) x_pos<-x_pos/(sum(y_filledp)*diff(y_vals[1:2]))
+  if (length(y)>=10) {
+    if (diff(y_vals[1:2])==0) x_pos<-x_pos/sum(y_filledp)
+    else   x_pos<-x_pos/(sum(y_filledp)*diff(y_vals[1:2]))
+  }
   return(x_pos)
   
   d<-0.05

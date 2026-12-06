@@ -1,10 +1,57 @@
-#######################################
+##########################
+# basic init code 
+
+devtools::install_github('rjwatt42/BrawPackDevelopment')
+# we use this package for
+# making samples from worlds
+# displaying likelihood functions and sampling distributions also from worlds
+
 svgBox(height=350,aspect=1.5,fontScale=1.2,margin=10)
 setBrawEnv("graphicsType","HTML")
+setEvidence(shortHand = TRUE)
 setBrawEnv("RZ","z")
 
-zk<-atanh(0.3)
-setWorld(TRUE,"Exp","z",zk,pRplus=1)
+##########################
+#  main functions
+
+# range of zvals for normal use
+zvals<-function(n=1001,limit=2) 
+  return(seq(-1,1,length.out=n)*limit)
+# sampling distribution for one sample - uniform prior
+zSamplingDist<-function(zs,n) {
+  return(dnorm(zvals(),zs,1/sqrt(n-3)))
+}
+# pdf for world population effect sizes
+zWorldDens<-function(world,z) {
+  return(exp(-abs(z)/world$PDFk)*world$PDFk)
+}
+# sampling distribution for one sample with exponential prior
+# method=1 needs some more work
+# method=2 is longhand convolution and worls fine
+zWorldSamplingDist<-function(world,n,method=2) {
+  if (method==1) {
+  sigma<-1/sqrt(n-3)
+  lambda<-1/world$PDFk
+  dens1<-lambda/2*exp(lambda/2*(lambda*sigma^2-2*abs(zvals())))*erfc((lambda*sigma^2-abs(zvals()))/sqrt(2)/sigma)
+  dens2<-lambda/2*exp(lambda/2*(lambda*sigma^2+2*abs(zvals())))*erfc((lambda*sigma^2+abs(zvals()))/sqrt(2)/sigma)
+  return((dens1+rev(dens1))/2)
+  }
+  
+  zwvals<-seq(-1,1,length.out=1001)*10
+  zpdens<-zWorldDens(world,zwvals)
+  dens<-0
+  for (i in 1:length(zwvals)) {
+    dens<-dens+zSamplingDist(zwvals[i],n)*zpdens[i]
+  }
+  
+  return(dens/sum(dens*diff(zvals()[1:2])))
+}
+
+############################
+# show 4 sampling distributions for different values of k
+
+setWorld(TRUE,"Exp","z",pRplus=1)
+setDesign(50) # sample size
 
 result<-doSingle()
 result$rpIV<-0.35
@@ -14,94 +61,53 @@ result$pIV<-rn2p(result$rIV,braw.def$design$sN)
 showHTML(showInference(result,showType="rp",orientation="horz"))
 
 setBrawEnv("constantArea",TRUE)
-rp_use<-seq(0.1,1,length.out=4)
-for (i in 1:length(rp_use)) {
-  result$hypothesis$effect$world$PDFk<-rp_use[i]
+zk_use<-seq(0.1,1,length.out=4)
+for (i in 1:length(zk_use)) {
+  result$hypothesis$effect$world$PDFk<-zk_use[i]
   showHTML(showInference(result,showType="rs",orientation="horz"))
 }
 setBrawEnv("constantArea",FALSE)
 
 #################################
+# basic MLE of k
+# for one sample or 100 (or whatever)
 
-rs<-braw.res$result$rIV
+nsamples<-1 # or 1
 
-rvals<-seq(-0.995,0.995,length.out=1001)
-
-rp<-seq(0.1,0.9,length.out=101)
-lk<-rp*0
-  for (i in 1:length(rp)) {
-    world$PDFk<-rp[i]
-    world$pRplus<-1
-    rd<-fullSamplingDist(rvals,world,design)
-    lk[i]<-sum(log(approx(rvals,rd,rs)$y))
-  }
-
-use<-order(rp)
-rp<-rp[use]
-lk<-lk[use]
-mle[m]<-rp[which.max(lk)]
-if (m==nreps)
-  showHTML(dataGraph(data.frame(x=rp,y=lk),
-                     title=paste0("MLE = ",format(mle[m],digits=4),"  |",format(zk,digits=4),"|"),
-                     xlabel="lambda",ylabel='log likelihood',fill=NA))
-
-
-######################################
-
-result$hypothesis$effect$world<-makeWorld(TRUE,"Single","z",0.35,pRplus=1)
-showHTML(showInference(result,showType="rs",orientation="horz"))
-result$hypothesis$effect$world<-makeWorld(TRUE,"Exp","z",zk,pRplus=1)
-showHTML(showInference(result,showType="rs",orientation="horz"))
-
-######################################
-zk<-atanh(0.3)
-setWorld(TRUE,"Exp","z",zk,pRplus=1)
-
-nreps=100
-mle<-rep(0,nreps)
-for (m in 1:nreps) {
-  results<-doMultiple(100,NULL)
-  if (m==nreps)
-    showHTML(showMultiple(showType="rs",orientation="horz"))
-  
-  rs<-results$result$rIV
-  
-  
-  world<-results$result$hypothesis$effect$world
-  design<-results$result$design
-  
-  
-  rvals<-seq(-0.995,0.995,length.out=1001)
-  
-  lk<-rp<-c()
-  rp_use<-seq(0.1,0.9,length.out=11)
-  lk_use<-rp_use*0
-  for (j in 1:10) {
-    for (i in 1:length(rp_use)) {
-      world$PDFk<-rp_use[i]
-      world$pRplus<-1
-      rd<-fullSamplingDist(rvals,world,design)
-      lk_use[i]<-sum(log(approx(rvals,rd,rs)$y))
-    }
-    rp<-c(rp,rp_use)
-    lk<-c(lk,lk_use)
-    use<-which.max(lk_use)
-    rp_use<-seq(rp_use[use-2],rp_use[use+2],length.out=11)
-  }
-  
-  use<-order(rp)
-  rp<-rp[use]
-  lk<-lk[use]
-  mle[m]<-rp[which.max(lk)]
-  if (m==nreps)
-    showHTML(dataGraph(data.frame(x=rp,y=lk),
-                     title=paste0("MLE = ",format(mle[m],digits=4),"  |",format(zk,digits=4),"|"),
-                     xlabel="lambda",ylabel='log likelihood',fill=NA))
-  
+if (nsamples==1) {
+  zs<-0.45
+} else {
+  zk<-atanh(0.3)
+  setWorld(TRUE,"Exp","z",zk)
+  multiple<-doMultiple(nsamples,NULL)
+  zs<-atanh(multiple$result$rIV)
 }
-print(paste(mean(mle),'+/-',sd(mle)))
+setDesign(50)
 
+kVals<-seq(0.1,0.9,length.out=101)
+lk<-kVals*0
+  for (i in 1:length(kVals)) {
+    world$PDFk<-kVals[i]
+    world$pRplus<-1
+    zdens<-zWorldSamplingDist(world,design$sN)
+    lk[i]<-sum(log(approx(zvals(),zdens,zs)$y),na.rm=TRUE)
+  }
+
+use<-order(kVals)
+kVals<-kVals[use]
+lk<-lk[use]
+mle<-kVals[which.max(lk)]
+  showHTML(dataGraph(data.frame(x=kVals,y=lk),
+                     title=paste0("MLE = ",format(mle,digits=4)
+                                  # ,"  |",format(zk,digits=4),"|"
+                                  ),
+                     xlabel="k",ylabel='log likelihood',fill=NA))
+
+
+  
 #################################
+# density plot of zs vs zp by simulation
+# only run if you really must
 
 svgBox(height=350,aspect=1.5,fontScale=1.2,margin=10)
 setBrawEnv("graphicsType","HTML")
@@ -110,19 +116,7 @@ doShortHand()
 zk<-atanh(0.3)
 setWorld(TRUE,"Exp","z",zk,pRplus=1)
 
-results<-doMultiple(000000)
-# rs<-results$result$rIV
-# rp<-results$result$rpIV
-# g<-startPlot(c(-1,1),c(-1,1),
-#              xlabel="r[s]",xticks=seq(-1,1,0.25),
-#              ylabel="r[p]",yticks=seq(-1,1,0.25))
-# g<-addG(g,dataContour(data.frame(x=rs,y=rp),nbins=101,fill="red",linewidth=0.1))
-# g<-addG(g,dataLine(data.frame(x=c(-1,1),y=c(-1,1))))
-# showHTML(g)
-# 
-# use<-abs(rs-0.35)<0.05
-# hist(rp[use],51)
-# 
+results<-doMultiple(1000000)
 
 zs<-atanh(results$result$rIV)
 zp<-atanh(results$result$rpIV)
@@ -160,26 +154,19 @@ use<-abs(zs-0.35)<0.05
 hist(zp[use],51)
 
 ###############################
+# same thing by formula
+
 n<-50
 zk<-0.3
 nbins<-501
 zs<-zp<-seq(-1,1,length.out=nbins)
 z<-matrix(0,length(zs),length(zp))
 
-for (ix in 1:length(zs)) {
-  z[,ix]<-exp(-(zs[ix]-zp)^2*(n-3)/2)*exp(-abs(zp/zk))
+# get the sampling distribution for each population
+# multiplied by the pdf for that population
+for (iy in 1:length(zp)) {
+  z[iy,]<-exp(-(zs-zp[iy])^2*(n-3)/2)*exp(-abs(zp[iy]/zk))
 }
-
-# (3*zk*zs - n*zk*zs + 1)/(3 - n)/zk
-# (3*zs - n*zs + 1/zk)/(3 - n)
-# (3*zs - n*zs)/(3-n) + 1/zk/(3 - n)
-# zs - 1/zk/(n-3)
-
-# (3*zk*zs + 3*zk*zs1 - n*zk*zs - n1*zk*zs1 + 1)/(n*zk - 6*zk + n1*zk)
-# (3*zk*zs + 3*zk*zs1 - n*zk*zs - n1*zk*zs1)/(n*zk - 6*zk + n1*zk) + 1/(n*zk - 6*zk + n1*zk)
-# (3*zs + 3*zs1 - n*zs - n1*zs1)/(n - 6 + n1) + 1/(n - 6 + n1)/zk
-# (zs*(3-n) + zs1*(3-n1))/(n - 6 + n1) + 1/(n - 6 + n1)/zk
-
 
 zmax<-rep(0,nbins)
 for (ix in 1:nbins) {
